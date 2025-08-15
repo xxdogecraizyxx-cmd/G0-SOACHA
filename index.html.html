@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Go-Soacha 3D — San Mateo Interactivo</title>
+<style>
+  :root{
+    --bg:#0b1220;
+    --cyan:#00e5ff;
+    --mag:#ff4dff;
+    --lime:#76ff03;
+    --card:#121826ee;
+    --text:#e5f6ff;
+    --muted:#9fb3c8;
+    --accent:#2cf1b8;
+  }
+  html,body{height:100%;margin:0;background:radial-gradient(1200px 800px at 70% 20%,#14213a 0%,#0b1220 45%,#070b14 100%);color:var(--text);font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;overflow:hidden}
+  #scene{position:fixed;inset:0}
+  /* HUD */
+  .hud{position:fixed;inset:0;pointer-events:none;}
+  .brand{position:fixed;top:16px;left:16px;background:#0d1424cc;border:1px solid #1e2a43;backdrop-filter:blur(6px);padding:10px 12px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);pointer-events:auto}
+  .brand h1{margin:0;font-size:16px;letter-spacing:.4px;color:#b2faff}
+  .brand p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+  .help{position:fixed;bottom:16px;left:16px;background:#0d1424cc;border:1px solid #1e2a43;border-radius:14px;padding:10px 12px;max-width:310px;pointer-events:auto}
+  .help b{color:#b2faff}
+  .panel{position:fixed;right:16px;top:16px;width:min(360px,90vw);max-height:85vh;overflow:auto;background:var(--card);border:1px solid #21304d;border-radius:16px;padding:12px 12px 10px;box-shadow:0 10px 40px rgba(0,0,0,.35);pointer-events:auto}
+  .panel h3{margin:4px 0 8px;font-size:18px;color:#d9f9ff}
+  .panel .txt{font-size:13px;color:#cfe7ff;line-height:1.4}
+  .panel .tags{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+  .tag{font-size:11px;border:1px solid #2a3d63;color:#bfeaff;background:#0b162e;padding:4px 8px;border-radius:999px}
+  .panel a.btn{display:inline-block;margin-top:8px;padding:10px 12px;border-radius:10px;background:linear-gradient(90deg,var(--cyan),#2cff88);text-decoration:none;color:#001018;font-weight:800}
+  .mutebtn{position:fixed;top:16px;right:16px;border:1px solid #1e2a43;background:#0d1424cc;color:#cfe7ff;border-radius:12px;padding:8px 10px;font-weight:700;cursor:pointer;pointer-events:auto}
+  .mutebtn:hover{filter:brightness(1.15)}
+  /* Tooltip burbuja (CSS2DRenderer) */
+  .bubble{
+    background: radial-gradient(120px 90px at 30% 30%, rgba(255,255,255,.9), rgba(187,243,255,.8) 40%, rgba(163,228,255,.35) 70%, rgba(100,200,255,.15) 100%);
+    border:1px solid rgba(120,200,255,.7);
+    color:#01212a;
+    padding:8px 10px;border-radius:999px;font-weight:800;font-size:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.25), inset 0 0 30px rgba(255,255,255,.35);
+    transform:translate(-50%,-180%); white-space:nowrap; pointer-events:none;
+  }
+  /* Fallback */
+  noscript{
+    position:fixed;inset:20% 10%;background:#101827;border:1px solid #334155;color:#e2e8f0;border-radius:16px;padding:18px
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div class="hud">
+  <div class="brand">
+    <h1>Go-Soacha 3D — San Mateo</h1>
+    <p>Proyecto por <b>Santiago Romero</b> & <b>Luis Montealgre</b> · <b>Go-Soacha</b></p>
+  </div>
+  <div class="help">
+    <b>Cómo usar:</b> Arrastra para rotar • Rueda para acercar/alejar • Pasa el mouse por las burbujas • Click para abrir enlace.
+  </div>
+  <button id="mute" class="mutebtn">🔊 Sonido: ON</button>
+  <div class="panel" id="panel">
+    <h3>Explora San Mateo en 3D</h3>
+    <div class="txt">Acércate a las burbujas para ver el nombre del sitio. Al hacer click, abrirás su página o ubicación en Maps. Usa el botón “Sonido” si quieres silenciar los efectos.</div>
+    <div class="tags">
+      <span class="tag">Transporte</span><span class="tag">Cultura</span><span class="tag">Compras</span>
+      <span class="tag">Salud</span><span class="tag">Naturaleza</span><span class="tag">Deporte</span>
+    </div>
+    <a class="btn" href="#" target="_blank" id="openLink" style="display:none">Abrir enlace</a>
+  </div>
+</div>
+
+<noscript>
+  <h2>Necesitas activar JavaScript</h2>
+  <p>Esta experiencia usa WebGL/Three.js. Activa JavaScript o abre el archivo en un navegador moderno (Chrome/Edge/Firefox). </p>
+</noscript>
+
+<!-- Three.js modules desde CDN -->
+<script type="module">
+import * as THREE from "https://unpkg.com/three@0.158.0/build/three.module.js";
+import { OrbitControls } from "https://unpkg.com/three@0.158.0/examples/jsm/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "https://unpkg.com/three@0.158.0/examples/jsm/renderers/CSS2DRenderer.js";
+
+/* ---------- Datos de hotspots ---------- */
+const sitios = [
+  { nombre:"Estación San Mateo (Transporte)", cat:"Transporte", pos:[ 6,  2,  4], url:"https://www.google.com/maps/search/?api=1&query=Estaci%C3%B3n+San+Mateo+Soacha" },
+  { nombre:"Plaza Principal de Soacha",       cat:"Plaza",      pos:[-4,  1, -7], url:"https://www.google.com/maps/search/?api=1&query=Plaza+Principal+de+Soacha" },
+  { nombre:"Centro Comercial Unisur",         cat:"Compras",    pos:[-8,  3,  2], url:"https://www.google.com/maps/search/?api=1&query=Centro+Comercial+Unisur+Soacha" },
+  { nombre:"Centro Comercial Ventura Terreros",cat:"Compras",   pos:[-2,  6,  7], url:"https://www.google.com/maps/search/?api=1&query=Ventura+Terreros+Soacha" },
+  { nombre:"Parroquia Apóstol San Mateo",     cat:"Religión",   pos:[ 5,  6, -6], url:"https://www.google.com/maps/search/?api=1&query=Parroquia+Ap%C3%B3stol+San+Mateo+Soacha" },
+  { nombre:"Hospital Cardiovascular del Niño",cat:"Salud",      pos:[ 9,  1, -1], url:"https://www.google.com/maps/search/?api=1&query=Hospital+Cardiovascular+del+Ni%C3%B1o+Soacha" },
+  { nombre:"Casa de la Cultura de Soacha",    cat:"Cultura",    pos:[ 1,  4,  9], url:"https://www.google.com/maps/search/?api=1&query=Casa+de+la+Cultura+Soacha" },
+  { nombre:"Paseo Comercial San Mateo",       cat:"Comercio",   pos:[-6,  5,  5], url:"https://www.google.com/maps/search/?api=1&query=San+Mateo+Soacha+comercio" },
+  { nombre:"Pista de Skate — San Mateo",      cat:"Deporte",    pos:[ 7,  3, -4], url:"https://www.google.com/maps/search/?api=1&query=Skate+San+Mateo+Soacha" },
+  { nombre:"Salto del Tequendama & Casa Museo",cat:"Naturaleza",pos:[-3,  8, -2], url:"https://www.google.com/maps/search/?api=1&query=Salto+del+Tequendama+Casa+Museo" },
+  { nombre:"Parque Natural Chicaque",         cat:"Naturaleza", pos:[ 0,  9,  0], url:"https://www.google.com/maps/search/?api=1&query=Parque+Natural+Chicaque" },
+  { nombre:"Mapa — Comuna 5 San Mateo",       cat:"Referencia", pos:[ 2,  2, -9], url:"https://www.google.com/maps/search/?api=1&query=San+Mateo+Soacha" },
+];
+
+/* ---------- Escena básica ---------- */
+const container = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:"high-performance" });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+labelRenderer.domElement.style.position = "fixed";
+labelRenderer.domElement.style.top = "0";
+labelRenderer.domElement.style.pointerEvents = "none";
+container.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+// fondo nebuloso
+const bgTex = new THREE.CanvasTexture(makeRadialGradient(2048,2048));
+bgTex.mapping = THREE.EquirectangularReflectionMapping;
+scene.background = bgTex;
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+camera.position.set(0, 2.5, 16);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 6;
+controls.maxDistance = 40;
+
+/* ---------- iluminación ---------- */
+const light1 = new THREE.PointLight(0x66ffff, 1.2, 100); light1.position.set(6,8,6);
+const light2 = new THREE.PointLight(0xff66ff, 0.9, 100); light2.position.set(-6,-4,-4);
+const amb = new THREE.AmbientLight(0x88aaff, .2);
+scene.add(light1, light2, amb);
+
+/* ---------- planetita central estilizado ---------- */
+const coreGeo = new THREE.SphereGeometry(3.6, 64, 64);
+const coreMat = new THREE.MeshPhysicalMaterial({
+  color: 0x0ff5e6, transmission:.92, thickness: .8, roughness:.1, metalness:.1,
+  emissive: 0x0aaab2, emissiveIntensity:.35, clearcoat:.6, clearcoatRoughness:.2
+});
+const core = new THREE.Mesh(coreGeo, coreMat);
+scene.add(core);
+
+/* Halo */
+const haloGeo = new THREE.SphereGeometry(4.4, 64, 64);
+const haloMat = new THREE.MeshBasicMaterial({ color:0x33ffee, transparent:true, opacity:.15, depthWrite:false });
+const halo = new THREE.Mesh(haloGeo, haloMat);
+scene.add(halo);
+
+/* ---------- partículas ---------- */
+const stars = new THREE.Points(
+  new THREE.BufferGeometry(),
+  new THREE.PointsMaterial({ size: 0.05, transparent:true, opacity:.85 })
+);
+const starCount = 2500;
+const starPos = new Float32Array(starCount*3);
+for(let i=0;i<starCount;i++){
+  const r = 80*Math.cbrt(Math.random());
+  const phi = Math.random()*Math.PI*2;
+  const cost = Math.random()*2-1;
+  const sint = Math.sqrt(1-cost*cost);
+  starPos[i*3+0]=r*sint*Math.cos(phi);
+  starPos[i*3+1]=r*cost;
+  starPos[i*3+2]=r*sint*Math.sin(phi);
+}
+stars.geometry.setAttribute("position", new THREE.BufferAttribute(starPos,3));
+scene.add(stars);
+
+/* ---------- Hotspots (burbujas) ---------- */
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const interactivos = [];
+let hovered = null;
+
+const bubbleMat = new THREE.ShaderMaterial({
+  uniforms:{ uTime:{value:0}, uColorA:{value:new THREE.Color(0x7efcff)}, uColorB:{value:new THREE.Color(0xff7bff)} },
+  vertexShader:`varying vec3 vPos; void main(){ vPos=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`
+    uniform float uTime; uniform vec3 uColorA; uniform vec3 uColorB; varying vec3 vPos;
+    void main(){
+      float r = length(vPos.xy);
+      float ring = smoothstep(.98,.8,1.-r);
+      float pulse = .15*sin(uTime*3.0+length(vPos))+.85;
+      vec3 col = mix(uColorA,uColorB,0.5+0.5*sin(uTime+vPos.x*2.0));
+      gl_FragColor = vec4(col*pulse, ring);
+    }`,
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending
+});
+
+const group = new THREE.Group();
+scene.add(group);
+
+sitios.forEach((s,i)=>{
+  // esfera de interacción
+  const geo = new THREE.SphereGeometry(.45, 32, 32);
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setHSL((i/sitios.length), .7, .6),
+    emissive: 0x001920, emissiveIntensity:.5,
+    metalness:.7, roughness:.2
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...s.pos);
+  m.userData = { ...s };
+  // aura
+  const aura = new THREE.Mesh(new THREE.SphereGeometry(.9, 32,32), bubbleMat.clone());
+  aura.position.copy(m.position);
+  // etiqueta CSS (tooltip)
+  const div = document.createElement('div');
+  div.className = "bubble";
+  div.textContent = s.nombre;
+  const label = new CSS2DObject(div);
+  label.position.set(0,1.1,0);
+  m.add(label);
+  label.visible = false;
+
+  group.add(m, aura);
+  interactivos.push(m);
+});
+
+/* ---------- Sonidos ---------- */
+const audio = {
+  ctx: null, muted:false,
+  ensure(){ if(this.ctx) return; this.ctx = new (window.AudioContext||window.webkitAudioContext)(); },
+  blip(freq=880,dur=.06,gain=.06){
+    if(this.muted) return;
+    this.ensure();
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t+.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    o.connect(g).connect(this.ctx.destination);
+    o.start(t); o.stop(t+dur);
+  },
+  pop(){ this.blip(520,.09,.08); }
+};
+document.getElementById("mute").onclick = (e)=>{
+  audio.muted = !audio.muted;
+  e.currentTarget.textContent = audio.muted ? "🔇 Sonido: OFF" : "🔊 Sonido: ON";
+};
+
+/* ---------- Interacción ---------- */
+addEventListener("mousemove",(e)=>{
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+});
+addEventListener("click", ()=>{
+  if(!hovered) return;
+  window.open(hovered.userData.url, "_blank", "noopener");
+  audio.pop();
+});
+
+function testHover(){
+  raycaster.setFromCamera(mouse, camera);
+  const hit = raycaster.intersectObjects(interactivos, false)[0]?.object || null;
+  if(hit !== hovered){
+    if(hovered){ hovered.children.forEach(ch=>{ if(ch instanceof CSS2DObject) ch.visible=false; }); }
+    hovered = hit;
+    if(hovered){
+      hovered.children.forEach(ch=>{ if(ch instanceof CSS2DObject) ch.visible=true; });
+      updatePanel(hovered.userData);
+      audio.blip();
+    } else {
+      resetPanel();
+    }
+  }
+}
+
+/* ---------- Panel lateral ---------- */
+const panel = document.getElementById("panel");
+const openBtn = document.getElementById("openLink");
+function updatePanel(data){
+  panel.querySelector("h3").textContent = data.nombre;
+  panel.querySelector(".txt").innerHTML =
+    `<b>Categoría:</b> ${data.cat}<br>Haz click en la burbuja o aquí para abrir el enlace.`;
+  openBtn.href = data.url; openBtn.style.display="inline-block";
+}
+function resetPanel(){
+  panel.querySelector("h3").textContent = "Explora San Mateo en 3D";
+  panel.querySelector(".txt").innerHTML =
+    "Acércate a las burbujas para ver el nombre del sitio. Al hacer click, abrirás su página o ubicación en Maps.";
+  openBtn.style.display="none";
+}
+
+/* ---------- Animación ---------- */
+let t0 = performance.now();
+function animate(now){
+  const dt = (now - t0)/1000; t0 = now;
+  controls.update();
+  halo.rotation.y += dt*0.05;
+  core.rotation.y -= dt*0.03;
+  stars.rotation.y += dt*0.004;
+  group.children.forEach((obj,idx)=>{
+    if(obj.material && obj.material.uniforms && obj.material.uniforms.uTime){
+      obj.material.uniforms.uTime.value += dt;
+    }
+  });
+  testHover();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+/* ---------- Resize ---------- */
+addEventListener("resize", ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  labelRenderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---------- Util: fondo procedural ---------- */
+function makeRadialGradient(w,h){
+  const c = document.createElement("canvas"); c.width=w; c.height=h;
+  const x = c.getContext("2d");
+  const g = x.createRadialGradient(w*.5,h*.5,10, w*.5,h*.5, Math.max(w,h)*.6);
+  g.addColorStop(0,"#0d1b2a"); g.addColorStop(.45,"#0b1220"); g.addColorStop(1,"#070b14");
+  x.fillStyle = g; x.fillRect(0,0,w,h);
+  for(let i=0;i<2000;i++){
+    const a = Math.random()*Math.PI*2, r = (Math.random()**.55)*w*.45;
+    const px = w*.5 + Math.cos(a)*r, py = h*.5 + Math.sin(a)*r;
+    const s = 0.5 + Math.random()*1.4;
+    x.fillStyle = `hsla(${180+Math.random()*80},100%,${70+Math.random()*20}%,${.15+Math.random()*.35})`;
+    x.beginPath(); x.arc(px,py,s,0,Math.PI*2); x.fill();
+  }
+  return c;
+}
+</script>
+</body>
+</html>
